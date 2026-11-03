@@ -104,6 +104,10 @@ namespace agc {
  * \var Session::autoAllowed
  * \copybrief AgcAlgorithm::ConfigurationParams::autoAllowed
  * \sa AgcAlgorithm::ConfigurationParams::autoAllowed
+ *
+ * \var Session::setsFrameLength
+ * \copybrief AgcAlgorithm::ConfigurationParams::setsFrameLength
+ * \sa AgcAlgorithm::ConfigurationParams::setsFrameLength
  */
 
 /**
@@ -262,6 +266,16 @@ namespace agc {
  * control only, without automatic adjustments. In this mode statistics
  * must not be provided to AgcAlgorithm::process(), and ExposureTimeMode
  * and AnalogueGainMode will only advertise manual control.
+ *
+ * \var AgcAlgorithm::ConfigurationParams::setsFrameLength
+ * \brief Whether the IPA sets the sensor's frame length (VBLANK)
+ *
+ * If \a true, the frame duration limits default to the sensor's default
+ * frame length, so that an IPA which sets VBLANK from them keeps the
+ * sensor's default frame rate when the application sets no limits, and
+ * FrameContext::vblank is computed for the exposure time of the same frame
+ * context, in whole lines: the IPA writes it to the sensor together with
+ * that exposure time.
  */
 
 /**
@@ -358,6 +372,7 @@ int AgcAlgorithm::configure(agc::Session &session, agc::ActiveState &state,
 
 	session = {};
 	session.autoAllowed = config.autoAllowed;
+	session.setsFrameLength = config.setsFrameLength;
 	session.lineDuration = lineLength * 1.0s / config.sensorInfo.pixelRate;
 	session.sensor.outputSize = config.sensorInfo.outputSize;
 
@@ -435,8 +450,13 @@ int AgcAlgorithm::configure(agc::Session &session, agc::ActiveState &state,
 	state.autoExposureEnabled = session.autoAllowed;
 	state.autoGainEnabled = session.autoAllowed;
 	state.exposureValue = 0;
-	state.minFrameDuration = session.minFrameDuration;
-	state.maxFrameDuration = session.maxFrameDuration;
+	if (config.setsFrameLength) {
+		state.minFrameDuration = frameHeights[2] * session.lineDuration;
+		state.maxFrameDuration = frameHeights[2] * session.lineDuration;
+	} else {
+		state.minFrameDuration = session.minFrameDuration;
+		state.maxFrameDuration = session.maxFrameDuration;
+	}
 
 	/*
 	 * The IPA control maps keep their states, so the removal is necessary.
@@ -460,9 +480,11 @@ int AgcAlgorithm::configure(agc::Session &session, agc::ActiveState &state,
 		static_cast<int32_t>(maxExposure * lineDurationUs),
 		static_cast<int32_t>(defExposure * lineDurationUs),
 	};
+	const int64_t defMin = config.setsFrameLength ? frameDurations[2] : frameDurations[0];
+	const int64_t defMax = config.setsFrameLength ? frameDurations[2] : frameDurations[1];
 	config.ctrlMap[&controls::FrameDurationLimits] = ControlInfo{
 		frameDurations[0], frameDurations[1],
-		std::span<const int64_t, 2>{ { frameDurations[0], frameDurations[1] } },
+		std::span<const int64_t, 2>{ { defMin, defMax } },
 	};
 
 	const auto add = [&](const ControlId &cid, const auto &automatic, const auto &manual) {
@@ -724,7 +746,10 @@ void AgcAlgorithm::process(const agc::Session &session, agc::ActiveState &state,
 			   ControlList &metadata)
 {
 	if (!params) {
-		processFrameDuration(session, frameContext, frameContext.minFrameDuration);
+		if (session.setsFrameLength)
+			processFrameLength(session, frameContext);
+		else
+			processFrameDuration(session, frameContext, frameContext.minFrameDuration);
 		fillMetadata(session, frameContext, metadata);
 		return;
 	}
@@ -832,10 +857,35 @@ void AgcAlgorithm::process(const agc::Session &session, agc::ActiveState &state,
 	 * Expand the target frame duration so that we do not run faster than
 	 * the minimum frame duration when we have short exposures.
 	 */
-	processFrameDuration(session, frameContext,
-			     std::max(frameContext.minFrameDuration, newExposureTime));
+	if (session.setsFrameLength)
+		processFrameLength(session, frameContext);
+	else
+		processFrameDuration(session, frameContext,
+				     std::max(frameContext.minFrameDuration, newExposureTime));
 
 	fillMetadata(session, frameContext, metadata);
+}
+
+/**
+ * \brief Compute the frame length written with the exposure time
+ * \param[in] session The session parameters
+ * \param[in] frameContext The current frame context
+ *
+ * For an IPA that sets the frame length, compute vblank for the exposure time
+ * of \a frameContext: the minimum frame duration rounded up to whole lines
+ * (ignoring floating-point error below a thousandth of a line), or the
+ * exposure time if that is longer.
+ */
+void AgcAlgorithm::processFrameLength(const agc::Session &session,
+				      agc::FrameContext &frameContext)
+{
+	const double minLines = frameContext.minFrameDuration / session.lineDuration;
+	const uint32_t frameLength =
+		std::max(static_cast<uint32_t>(std::ceil(minLines - 1e-3)),
+			 frameContext.exposure);
+
+	frameContext.vblank = frameLength - session.sensor.outputSize.height;
+	frameContext.frameDuration = frameLength * session.lineDuration;
 }
 
 /**

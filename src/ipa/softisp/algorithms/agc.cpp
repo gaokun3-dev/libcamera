@@ -53,6 +53,7 @@ int Agc::init(IPAContext &context, const ValueNode &tuningData)
 		.sensorInfo = context.sensorInfo,
 		.sensorControls = context.sensorControls,
 		.ctrlMap = context.ctrlMap,
+		.setsFrameLength = true,
 	});
 }
 
@@ -62,6 +63,7 @@ int Agc::configure(IPAContext &context, [[maybe_unused]] const IPAConfigInfo &co
 		.sensorInfo = context.sensorInfo,
 		.sensorControls = context.sensorControls,
 		.ctrlMap = context.ctrlMap,
+		.setsFrameLength = true,
 	});
 }
 
