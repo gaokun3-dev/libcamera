@@ -84,7 +84,20 @@ int Awb::init(IPAContext &context, const ValueNode &tuningData)
 int Awb::configure(IPAContext &context,
 		   [[maybe_unused]] const IPAConfigInfo &configInfo)
 {
-	return awbAlgo_.configure(context.activeState.awb);
+	int ret = awbAlgo_.configure(context.activeState.awb);
+	if (ret)
+		return ret;
+
+	/*
+	 * Start from the white balance the last session reached. The tuning
+	 * default (unit gains without colourGains) shows the sensor's raw,
+	 * green colour until the algorithm converges, which its smoothing
+	 * stretches over about a second.
+	 */
+	if (lastAutomatic_)
+		context.activeState.awb.automatic = *lastAutomatic_;
+
+	return 0;
 }
 
 /**
@@ -154,6 +167,9 @@ void Awb::process(IPAContext &context, [[maybe_unused]] const uint32_t frame,
 
 	awbAlgo_.process(context.activeState.awb, frameContext.awb, awbStats,
 			 kDefaultLux, metadata);
+
+	if (awbStats.valid())
+		lastAutomatic_ = context.activeState.awb.automatic;
 }
 
 REGISTER_IPA_ALGORITHM(Awb, "Awb")

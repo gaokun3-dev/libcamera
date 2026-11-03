@@ -7,6 +7,8 @@
 
 #pragma once
 
+#include <optional>
+
 #include <libcamera/controls.h>
 
 #include "libcamera/internal/software_isp/debayer_params.h"
@@ -57,6 +59,9 @@ private:
 	 * reasonable.
 	 */
 	AwbAlgorithm<UQ<2, 8>> awbAlgo_;
+
+	/* The automatic white balance reached last, to start the next session. */
+	std::optional<awb::Context> lastAutomatic_;
 };
 
 } /* namespace ipa::softisp::algorithms */
