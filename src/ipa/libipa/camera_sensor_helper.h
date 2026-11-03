@@ -27,6 +27,7 @@ public:
 	virtual ~CameraSensorHelper() = default;
 
 	std::optional<int16_t> blackLevel() const { return blackLevel_; }
+	std::optional<uint32_t> exposureMargin() const { return exposureMargin_; }
 	virtual uint32_t gainCode(double gain) const;
 	virtual double gain(uint32_t gainCode) const;
 	double quantizeGain(double gain, double *quantizationGain) const;
@@ -45,6 +46,7 @@ protected:
 	};
 
 	std::optional<int16_t> blackLevel_;
+	std::optional<uint32_t> exposureMargin_;
 	std::variant<std::monostate, AnalogueGainLinear, AnalogueGainExp> gain_;
 
 private:

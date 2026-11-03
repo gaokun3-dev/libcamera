@@ -7,6 +7,9 @@
 
 #include "agc.h"
 
+#include <algorithm>
+#include <cmath>
+
 #include <libcamera/base/log.h>
 
 #include <libipa/histogram.h>
@@ -77,6 +80,17 @@ void Agc::prepare(IPAContext &context, [[maybe_unused]] const uint32_t frame,
 		  IPAFrameContext &frameContext, [[maybe_unused]] DebayerParams *params)
 {
 	agc_.prepare(context.activeState.agc, frameContext.agc);
+
+	/*
+	 * The frame is lengthened to fit the exposure time. Keep it within
+	 * this frame's maximum duration, whether the exposure time is manual,
+	 * or automatic and computed for an earlier limit.
+	 */
+	const agc::Session &session = context.configuration.agc;
+	const double maxLines = frameContext.agc.maxFrameDuration / session.lineDuration;
+	frameContext.agc.exposure =
+		std::min(frameContext.agc.exposure,
+			 static_cast<uint32_t>(std::floor(maxLines + 1e-3)) - session.exposureMargin);
 }
 
 void Agc::process(IPAContext &context,

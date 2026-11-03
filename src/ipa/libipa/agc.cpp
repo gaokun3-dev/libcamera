@@ -95,6 +95,12 @@ namespace agc {
  * \var Session::lineDuration
  * \brief Line duration for the streaming session
  *
+ * \var Session::exposureMargin
+ * \brief Lines by which the exposure time must be shorter than the frame
+ *
+ * Zero unless the IPA sets the frame length and the camera sensor helper knows
+ * the margin, see AgcAlgorithm::ConfigurationParams::setsFrameLength.
+ *
  * \var Session::sensor
  * \brief Details of the sensor configuration
  *
@@ -276,6 +282,12 @@ namespace agc {
  * FrameContext::vblank is computed for the exposure time of the same frame
  * context, in whole lines: the IPA writes it to the sensor together with
  * that exposure time.
+ *
+ * When the camera sensor helper also knows the sensor's exposure margin,
+ * exposure times may reach the maximum frame duration minus that margin, and
+ * vblank leaves the margin after the exposure time. The IPA must then keep
+ * each frame's exposure time within its maximum frame duration minus the
+ * margin, which also applies to manual exposure times.
  */
 
 /**
@@ -425,11 +437,25 @@ int AgcAlgorithm::configure(agc::Session &session, agc::ActiveState &state,
 	}
 
 	/*
+	 * The exposure range of the controls covers only the default frame
+	 * length; the sensor drivers widen it when VBLANK grows. An IPA that
+	 * sets the frame length can lengthen the frame for a longer exposure
+	 * time, so allow exposure times up to the longest frame minus the
+	 * sensor's margin.
+	 */
+	if (config.setsFrameLength && sensor_ && sensor_->exposureMargin()) {
+		session.exposureMargin = *sensor_->exposureMargin();
+		maxExposure = std::max(maxExposure,
+				       static_cast<int32_t>(frameHeights[1] - session.exposureMargin));
+	}
+
+	/*
 	 * When the AGC computes the new exposure values for a frame, it needs
 	 * to know the limits for exposure time and analogue gain. As it depends
 	 * on the sensor, update it with the controls.
 	 *
-	 * \todo take VBLANK into account for maximum exposure time
+	 * \todo Take VBLANK into account for the maximum exposure time of IPAs
+	 * that do not set the frame length
 	 */
 	session.minExposureTime = minExposure * session.lineDuration;
 	session.maxExposureTime = maxExposure * session.lineDuration;
@@ -771,7 +797,8 @@ void AgcAlgorithm::process(const agc::Session &session, agc::ActiveState &state,
 
 	if (frameContext.autoExposureEnabled) {
 		minExposureTime = session.minExposureTime;
-		maxExposureTime = std::clamp(frameContext.maxFrameDuration,
+		maxExposureTime = std::clamp(utils::Duration(frameContext.maxFrameDuration -
+							     session.exposureMargin * lineDuration),
 					     session.minExposureTime,
 					     session.maxExposureTime);
 	} else {
@@ -874,7 +901,7 @@ void AgcAlgorithm::process(const agc::Session &session, agc::ActiveState &state,
  * For an IPA that sets the frame length, compute vblank for the exposure time
  * of \a frameContext: the minimum frame duration rounded up to whole lines
  * (ignoring floating-point error below a thousandth of a line), or the
- * exposure time if that is longer.
+ * exposure time plus the sensor's margin if that is longer.
  */
 void AgcAlgorithm::processFrameLength(const agc::Session &session,
 				      agc::FrameContext &frameContext)
@@ -882,7 +909,7 @@ void AgcAlgorithm::processFrameLength(const agc::Session &session,
 	const double minLines = frameContext.minFrameDuration / session.lineDuration;
 	const uint32_t frameLength =
 		std::max(static_cast<uint32_t>(std::ceil(minLines - 1e-3)),
-			 frameContext.exposure);
+			 frameContext.exposure + session.exposureMargin);
 
 	frameContext.vblank = frameLength - session.sensor.outputSize.height;
 	frameContext.frameDuration = frameLength * session.lineDuration;
