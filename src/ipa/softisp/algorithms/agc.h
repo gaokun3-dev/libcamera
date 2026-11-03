@@ -7,6 +7,9 @@
 
 #pragma once
 
+#include <optional>
+#include <stdint.h>
+
 #include <libipa/agc.h>
 
 #include "algorithm.h"
@@ -35,6 +38,7 @@ public:
 
 private:
 	AgcAlgorithm agc_;
+	std::optional<uint32_t> lastStatsFrame_;
 };
 
 } /* namespace ipa::softisp::algorithms */

@@ -311,6 +311,13 @@ namespace agc {
  *
  * \var AgcAlgorithm::ProcessParams::lux
  * \brief Effective lux value of the frame
+ *
+ * \var AgcAlgorithm::ProcessParams::frames
+ * \brief Number of frames since the previous frame with statistics, see
+ * AgcMeanLuminance::Params::frames
+ *
+ * Used with a camera sensor helper only: the AgcMSV algorithm that runs
+ * without one ignores it.
  */
 
 /**
@@ -861,6 +868,7 @@ void AgcAlgorithm::process(const agc::Session &session, agc::ActiveState &state,
 				.exposureModeIndex = frameContext.exposureMode,
 				.lux = params->lux,
 				.exposureCompensation = std::pow(2.0, frameContext.exposureValue),
+				.frames = params->frames,
 			});
 
 			/* Update the estimated exposure and gain. */
