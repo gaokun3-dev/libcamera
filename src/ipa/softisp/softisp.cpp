@@ -5,6 +5,7 @@
  * Software ISP Image Processing Algorithm module
  */
 
+#include <algorithm>
 #include <chrono>
 #include <stdint.h>
 #include <sys/mman.h>
@@ -252,6 +253,18 @@ void IPASoftIsp::processStats(const uint32_t frame,
 	ControlList ctrls(context_.sensorControls);
 	agc::prepareControls(ctrls, context_.camHelper.get(),
 			     frameContext.agc.exposure, frameContext.agc.gain);
+
+	/*
+	 * Set the frame length as well, so that FrameDurationLimits takes
+	 * effect. The AGC computed it for the exposure time written here.
+	 */
+	const auto vblankInfo = context_.sensorControls.find(V4L2_CID_VBLANK);
+	if (vblankInfo != context_.sensorControls.end())
+		ctrls.set(V4L2_CID_VBLANK,
+			  std::clamp(static_cast<int32_t>(frameContext.agc.vblank),
+				     vblankInfo->second.min().get<int32_t>(),
+				     vblankInfo->second.max().get<int32_t>()));
+
 	setSensorControls.emit(ctrls);
 }
 

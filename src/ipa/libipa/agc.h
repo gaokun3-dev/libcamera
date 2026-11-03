@@ -50,6 +50,7 @@ struct Session {
 	} sensor;
 
 	bool autoAllowed;
+	bool setsFrameLength;
 };
 
 struct ActiveState {
@@ -126,6 +127,7 @@ public:
 		const ControlInfoMap &sensorControls;
 		ControlInfoMap::Map &ctrlMap;
 		bool autoAllowed = true;
+		bool setsFrameLength = false;
 	};
 
 	struct ProcessParams {
@@ -153,6 +155,8 @@ public:
 		     ControlList &metadata);
 
 private:
+	void processFrameLength(const agc::Session &session,
+				agc::FrameContext &frameContext);
 	void processFrameDuration(const agc::Session &session,
 				  agc::FrameContext &frameContext,
 				  utils::Duration frameDuration);

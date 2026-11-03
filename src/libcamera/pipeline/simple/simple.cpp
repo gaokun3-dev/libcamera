@@ -570,6 +570,9 @@ SimpleCameraData::SimpleCameraData(SimplePipelineHandler *pipe,
 		{ V4L2_CID_ANALOGUE_GAIN, { delays.gainDelay, false } },
 		{ V4L2_CID_EXPOSURE, { delays.exposureDelay, false } },
 	};
+	/* The exposure limits of sensor drivers follow VBLANK: write it first. */
+	if (sensor_->controls().count(V4L2_CID_VBLANK))
+		params[V4L2_CID_VBLANK] = { delays.vblankDelay, true };
 	delayedCtrls_ = std::make_unique<DelayedControls>(sensor_->device(), params);
 
 	LOG(SimplePipeline, Debug)
@@ -1053,6 +1056,17 @@ void SimpleCameraData::setSensorControls(const ControlList &sensorControls)
 	 * Both problems should be fixed.
 	 */
 	if (!frameStartEmitter_) {
+		/*
+		 * Write VBLANK on its own first, like DelayedControls'
+		 * priority writes: the driver widens the exposure range for a
+		 * longer frame, and an exposure written in the same call could
+		 * be clamped to the old range.
+		 */
+		if (sensorControls.contains(V4L2_CID_VBLANK)) {
+			ControlList vblank(sensor_->controls());
+			vblank.set(V4L2_CID_VBLANK, sensorControls.get(V4L2_CID_VBLANK));
+			sensor_->setControls(&vblank);
+		}
 		ControlList ctrls(sensorControls);
 		sensor_->setControls(&ctrls);
 	}
