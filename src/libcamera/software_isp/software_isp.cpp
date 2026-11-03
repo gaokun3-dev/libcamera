@@ -80,7 +80,8 @@ LOG_DEFINE_CATEGORY(SoftwareIsp)
  */
 SoftwareIsp::SoftwareIsp(PipelineHandler *pipe, const CameraSensor *sensor,
 			 ControlInfoMap *ipaControls)
-	: ispWorkerThread_("SWIspWorker"),
+	: sensorProps_(CameraSensorProperties::get(sensor->model())),
+	  ispWorkerThread_("SWIspWorker"),
 	  dmaHeap_(DmaBufAllocator::DmaBufAllocatorFlag::CmaHeap |
 		   DmaBufAllocator::DmaBufAllocatorFlag::SystemHeap |
 		   DmaBufAllocator::DmaBufAllocatorFlag::UDmaBuf)
@@ -279,13 +280,14 @@ uint32_t SoftwareIsp::preferredInputStride(const PixelFormat &inputFormat, const
  * \param[in] inputCfg The input configuration
  * \param[in] outputCfgs The output configurations
  * \param[in] configInfo The IPA configuration data, received from the pipeline handler
+ * \param[in] transform The transform applied by the sensor
  * \param[out] ipaControls The IPA controls to update
  * \return 0 on success, a negative errno on failure
  */
 int SoftwareIsp::configure(const StreamConfiguration &inputCfg,
 			   const std::vector<std::reference_wrapper<const StreamConfiguration>> &outputCfgs,
 			   const ipa::softisp::IPAConfigInfo &configInfo,
-			   ControlInfoMap *ipaControls)
+			   Transform transform, ControlInfoMap *ipaControls)
 {
 	ASSERT(ipa_ && debayer_);
 
@@ -293,6 +295,9 @@ int SoftwareIsp::configure(const StreamConfiguration &inputCfg,
 	if (ret < 0)
 		return ret;
 
+	const std::vector<Point> pdPixels = framePhaseDetectPixels(configInfo.sensorInfo, transform);
+	debayer_->setPhaseDetectPixels(pdPixels.empty() ? Size{} : sensorProps_->phaseDetectPixels.period,
+				       pdPixels);
 	ret = debayer_->configure(inputCfg, outputCfgs, ccmEnabled_);
 	if (ret < 0)
 		return ret;
@@ -303,6 +308,43 @@ int SoftwareIsp::configure(const StreamConfiguration &inputCfg,
 		<< " stride " << inputCfg.stride;
 
 	return 0;
+}
+
+/**
+ * \brief Locate the sensor's phase detection pixels in the captured frames
+ * \param[in] sensorInfo The sensor mode
+ * \param[in] transform The transform applied by the sensor
+ *
+ * The positions apply to images read out from the whole active area at full
+ * resolution, with a transform they are known for, see
+ * CameraSensorProperties::PhaseDetectPixels. Binning and skipping average the
+ * phase detection pixels with image pixels or leave them out, and the analogue
+ * crop cannot tell a binned mode from a cropped one: some drivers report the
+ * mode's size centred in the array for both.
+ *
+ * \return The positions of the phase detection pixels inside a block, relative
+ * to the top left corner of the frame, or none when the sensor has none, the
+ * frame is not the whole active area at full resolution, or the sensor applies
+ * a transform they are not known for
+ */
+std::vector<Point>
+SoftwareIsp::framePhaseDetectPixels(const IPACameraSensorInfo &sensorInfo,
+				    Transform transform) const
+{
+	if (!sensorProps_ || sensorProps_->phaseDetectPixels.positions.empty())
+		return {};
+
+	const CameraSensorProperties::PhaseDetectPixels &pd = sensorProps_->phaseDetectPixels;
+	const auto it = pd.positions.find(transform);
+	if (sensorInfo.outputSize != sensorInfo.activeAreaSize || it == pd.positions.end()) {
+		LOG(SoftwareIsp, Debug)
+			<< "Phase detection pixels not corrected: output "
+			<< sensorInfo.outputSize << " of " << sensorInfo.activeAreaSize
+			<< ", transform " << transformToString(transform);
+		return {};
+	}
+
+	return it->second;
 }
 
 /**

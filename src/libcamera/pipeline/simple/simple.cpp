@@ -1622,7 +1622,8 @@ int SimplePipelineHandler::configure(Camera *camera, CameraConfiguration *c)
 		if (ret)
 			return ret;
 		configInfo.sensorControls = data->sensor_->controls();
-		return data->swIsp_->configure(inputCfg, outputCfgs, configInfo, &data->controlInfo_);
+		return data->swIsp_->configure(inputCfg, outputCfgs, configInfo,
+					       config->combinedTransform(), &data->controlInfo_);
 	}
 }
 

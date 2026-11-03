@@ -10,9 +10,11 @@
 #include <map>
 #include <stdint.h>
 #include <string>
+#include <vector>
 
 #include <libcamera/control_ids.h>
 #include <libcamera/geometry.h>
+#include <libcamera/transform.h>
 
 namespace libcamera {
 
@@ -24,11 +26,17 @@ struct CameraSensorProperties {
 		uint8_t hblankDelay;
 	};
 
+	struct PhaseDetectPixels {
+		Size period;
+		std::map<Transform, std::vector<Point>> positions;
+	};
+
 	static const CameraSensorProperties *get(const std::string &sensor);
 
 	Size unitCellSize;
 	std::map<controls::draft::TestPatternModeEnum, int32_t> testPatternModes;
 	SensorDelays sensorDelays;
+	PhaseDetectPixels phaseDetectPixels;
 };
 
 } /* namespace libcamera */

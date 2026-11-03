@@ -47,6 +47,7 @@ public:
 	void stop() override;
 	SizeRange sizes(PixelFormat inputFormat, const Size &inputSize) override;
 	const SharedFD &getStatsFD() override { return stats_->getStatsFD(); }
+	void setPhaseDetectPixels(const Size &period, const std::vector<Point> &positions) override;
 
 private:
 	friend class DebayerCpuThread;
@@ -127,6 +128,9 @@ private:
 				bool ccmEnabled);
 	void updateGammaTable(const DebayerParams &params);
 	void updateLookupTables(const DebayerParams &params);
+	void setupPhaseDetectCorrection(const StreamConfiguration &inputCfg);
+	void correctPhaseDetectPixels(uint8_t *line, int offset, unsigned int length,
+				      const uint8_t *frame, unsigned int y) const;
 
 	static constexpr unsigned int kRGBLookupSize = 256;
 	static constexpr unsigned int kGammaLookupSize = 1024;
@@ -155,6 +159,12 @@ private:
 	Rectangle window_;
 	std::unique_ptr<SwStatsCpu> stats_;
 	unsigned int xShift_; /* Offset of 0/1 applied to window_.x */
+
+	std::vector<Point> pdPositions_;
+	/* Phase detection pixel columns in each row of a period, empty for none */
+	std::vector<std::vector<unsigned int>> pdColumns_;
+	Size pdPeriod_;
+	Size inputSize_;
 
 	static constexpr unsigned int kMinThreads = 1;
 	static constexpr unsigned int kMaxThreads = 8;

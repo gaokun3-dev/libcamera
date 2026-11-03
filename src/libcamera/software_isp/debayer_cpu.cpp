@@ -12,6 +12,7 @@
 #include "debayer_cpu.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <stdlib.h>
 #include <sys/ioctl.h>
 #include <utility>
@@ -49,6 +50,7 @@ private:
 	void setupInputMemcpy(const uint8_t *linePointers[]);
 	void shiftLinePointers(const uint8_t *linePointers[], const uint8_t *src);
 	void memcpyNextLine(const uint8_t *linePointers[]);
+	void correctPhaseDetectPixels(uint8_t *line, const uint8_t *src);
 	void process2(uint32_t frame, const uint8_t *src, uint8_t *dst);
 	void process4(uint32_t frame, const uint8_t *src, uint8_t *dst);
 
@@ -64,6 +66,9 @@ private:
 	unsigned int lineBufferIndex_;
 	std::vector<uint8_t> lineBuffers_[kMaxLineBuffers];
 	bool enableInputMemcpy_;
+	/* Phase detection pixels are corrected in the copies, never in the input */
+	bool copyInput_;
+	const uint8_t *frame_;
 };
 
 /**
@@ -671,6 +676,8 @@ int DebayerCpu::configure(const StreamConfiguration &inputCfg,
 
 	ccmEnabled_ = ccmEnabled;
 
+	setupPhaseDetectCorrection(inputCfg);
+
 	/*
 	 * Lookup tables must be initialized because the initial value is used for
 	 * the first two frames, i.e. until stats processing starts providing its
@@ -726,7 +733,8 @@ void DebayerCpuThread::configure(unsigned int yStart, unsigned int yEnd)
 	lineBufferLength_ = debayer_->window_.width * inputConfig.bpp / 8 +
 			    2 * lineBufferPadding_;
 
-	if (enableInputMemcpy_) {
+	copyInput_ = enableInputMemcpy_ || !debayer_->pdColumns_.empty();
+	if (copyInput_) {
 		for (unsigned int i = 0; i <= inputConfig.patternSize.height; i++)
 			lineBuffers_[i].resize(lineBufferLength_);
 	}
@@ -768,13 +776,14 @@ void DebayerCpuThread::setupInputMemcpy(const uint8_t *linePointers[])
 {
 	const unsigned int patternHeight = debayer_->inputConfig_.patternSize.height;
 
-	if (!enableInputMemcpy_)
+	if (!copyInput_)
 		return;
 
 	for (unsigned int i = 0; i < patternHeight; i++) {
 		memcpy(lineBuffers_[i].data(),
 		       linePointers[i + 1] - lineBufferPadding_,
 		       lineBufferLength_);
+		correctPhaseDetectPixels(lineBuffers_[i].data(), linePointers[i + 1]);
 		linePointers[i + 1] = lineBuffers_[i].data() + lineBufferPadding_;
 	}
 
@@ -797,15 +806,33 @@ void DebayerCpuThread::memcpyNextLine(const uint8_t *linePointers[])
 {
 	const unsigned int patternHeight = debayer_->inputConfig_.patternSize.height;
 
-	if (!enableInputMemcpy_)
+	if (!copyInput_)
 		return;
 
 	memcpy(lineBuffers_[lineBufferIndex_].data(),
 	       linePointers[patternHeight] - lineBufferPadding_,
 	       lineBufferLength_);
+	correctPhaseDetectPixels(lineBuffers_[lineBufferIndex_].data(),
+				 linePointers[patternHeight]);
 	linePointers[patternHeight] = lineBuffers_[lineBufferIndex_].data() + lineBufferPadding_;
 
 	lineBufferIndex_ = (lineBufferIndex_ + 1) % (patternHeight + 1);
+}
+
+/*
+ * Correct the phase detection pixels in \a line, the copy of the input line
+ * that \a src points into.
+ */
+void DebayerCpuThread::correctPhaseDetectPixels(uint8_t *line, const uint8_t *src)
+{
+	if (debayer_->pdColumns_.empty())
+		return;
+
+	const unsigned int stride = debayer_->inputConfig_.stride;
+	const unsigned int y = (src - frame_) / stride;
+	const int offset = static_cast<int>(src - frame_ - y * stride) -
+			   static_cast<int>(lineBufferPadding_);
+	debayer_->correctPhaseDetectPixels(line, offset, lineBufferLength_, frame_, y);
 }
 
 /**
@@ -817,6 +844,8 @@ void DebayerCpuThread::memcpyNextLine(const uint8_t *linePointers[])
 void DebayerCpuThread::process(uint32_t frame, const uint8_t *src, uint8_t *dst)
 {
 	Rectangle &window = debayer_->window_;
+
+	frame_ = src;
 
 	/* Adjust src to top left corner of the window */
 	src += (window.y + yStart_) * debayer_->inputConfig_.stride +
@@ -951,6 +980,90 @@ void DebayerCpuThread::process4(uint32_t frame, const uint8_t *src, uint8_t *dst
 		debayer_->debayer3(dst, linePointers);
 		src += inputStride;
 		dst += outputStride;
+	}
+}
+
+void DebayerCpu::setPhaseDetectPixels(const Size &period, const std::vector<Point> &positions)
+{
+	pdPeriod_ = period;
+	pdPositions_ = positions;
+}
+
+void DebayerCpu::setupPhaseDetectCorrection(const StreamConfiguration &inputCfg)
+{
+	pdColumns_.clear();
+	inputSize_ = inputCfg.size;
+
+	if (pdPositions_.empty() || pdPeriod_.isNull())
+		return;
+
+	/* The sensors known to have them send CSI-2 packed 10-bit data. */
+	const BayerFormat bayer = BayerFormat::fromPixelFormat(inputCfg.pixelFormat);
+	if (bayer.bitDepth != 10 || bayer.packing != BayerFormat::Packing::CSI2) {
+		LOG(Debayer, Warning)
+			<< "Phase detection pixels not corrected in "
+			<< inputCfg.pixelFormat;
+		return;
+	}
+
+	pdColumns_.assign(pdPeriod_.height, {});
+	for (const Point &p : pdPositions_) {
+		if (p.x < 0 || p.y < 0 || static_cast<unsigned int>(p.x) >= pdPeriod_.width ||
+		    static_cast<unsigned int>(p.y) >= pdPeriod_.height)
+			continue;
+		pdColumns_[p.y].push_back(p.x);
+	}
+
+	LOG(Debayer, Info)
+		<< "Correcting " << pdPositions_.size()
+		<< " phase detection pixels per " << pdPeriod_ << " block";
+}
+
+/*
+ * Replace the phase detection pixels of input line \a y in \a line, its copy:
+ * \a line[i] holds byte \a offset + i of the line, for \a length bytes. The
+ * values come from the same colour pixels two away in \a frame, the input,
+ * along the direction where they differ less so that edges stay sharp.
+ */
+void DebayerCpu::correctPhaseDetectPixels(uint8_t *line, int offset, unsigned int length,
+					  const uint8_t *frame, unsigned int y) const
+{
+	const std::vector<unsigned int> &columns = pdColumns_[y % pdPeriod_.height];
+	if (columns.empty())
+		return;
+
+	const unsigned int stride = inputConfig_.stride;
+	const unsigned int width = inputSize_.width;
+	const uint8_t *row = frame + y * stride;
+	const uint8_t *above = frame + (y >= 2 ? y - 2 : y + 2) * stride;
+	const uint8_t *below = frame + (y + 2 < inputSize_.height ? y + 2 : y - 2) * stride;
+
+	/* CSI-2 packed: the 8 MSBs of 4 pixels, then a byte with their 2 LSBs. */
+	auto value = [](const uint8_t *r, unsigned int x) {
+		const uint8_t *p = r + x / 4 * 5;
+		return (p[x % 4] << 2) | ((p[4] >> (x % 4 * 2)) & 3);
+	};
+
+	for (unsigned int c : columns) {
+		for (unsigned int x = c; x < width; x += pdPeriod_.width) {
+			const int msb = static_cast<int>(x / 4 * 5 + x % 4) - offset;
+			if (msb < 0 || msb >= static_cast<int>(length))
+				continue;
+
+			const int l = value(row, x >= 2 ? x - 2 : x + 2);
+			const int r = value(row, x + 2 < width ? x + 2 : x - 2);
+			const int a = value(above, x);
+			const int b = value(below, x);
+			const int v = std::abs(l - r) <= std::abs(a - b)
+					    ? (l + r + 1) / 2 : (a + b + 1) / 2;
+
+			line[msb] = v >> 2;
+			const int lsb = static_cast<int>(x / 4 * 5 + 4) - offset;
+			if (lsb >= 0 && lsb < static_cast<int>(length)) {
+				const unsigned int shift = x % 4 * 2;
+				line[lsb] = (line[lsb] & ~(3 << shift)) | ((v & 3) << shift);
+			}
+		}
 	}
 }
 

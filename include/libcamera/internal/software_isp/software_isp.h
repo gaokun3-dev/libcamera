@@ -24,6 +24,7 @@
 
 #include <libcamera/geometry.h>
 #include <libcamera/pixel_format.h>
+#include <libcamera/transform.h>
 
 #include <libcamera/ipa/softisp_ipa_interface.h>
 #include <libcamera/ipa/softisp_ipa_proxy.h>
@@ -66,7 +67,7 @@ public:
 	int configure(const StreamConfiguration &inputCfg,
 		      const std::vector<std::reference_wrapper<const StreamConfiguration>> &outputCfgs,
 		      const ipa::softisp::IPAConfigInfo &configInfo,
-		      ControlInfoMap *ipaControls);
+		      Transform transform, ControlInfoMap *ipaControls);
 
 	int exportBuffers(const Stream *stream, unsigned int count,
 			  std::vector<std::unique_ptr<FrameBuffer>> *buffers);
@@ -95,6 +96,10 @@ private:
 	void statsReady(uint32_t frame, uint32_t bufferId);
 	void inputReady(FrameBuffer *input);
 	void outputReady(FrameBuffer *output);
+	std::vector<Point>
+	framePhaseDetectPixels(const IPACameraSensorInfo &sensorInfo, Transform transform) const;
+
+	const CameraSensorProperties *sensorProps_;
 	std::unique_ptr<Debayer> debayer_;
 	Thread ispWorkerThread_;
 	SharedMemObject<DebayerParams> sharedParams_;

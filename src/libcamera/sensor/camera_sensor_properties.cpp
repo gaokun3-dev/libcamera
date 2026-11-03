@@ -47,6 +47,35 @@ LOG_DEFINE_CATEGORY(CameraSensorProperties)
  *
  * This structure may be defined as empty if the actual sensor delays are not
  * available or have not been measured.
+ *
+ * \var CameraSensorProperties::phaseDetectPixels
+ * \brief Phase detection pixels in the image
+ *
+ * Empty for sensors without phase detection pixels, or whose phase detection
+ * pixels are not known.
+ */
+
+/**
+ * \struct CameraSensorProperties::PhaseDetectPixels
+ * \brief Positions of the phase detection pixels in the image
+ *
+ * Phase detection pixels are partly masked: their values are those of image
+ * pixels of the same colour scaled by an unknown factor, and need correcting
+ * before the image is processed. Their positions repeat with \a period across
+ * an image read out from the whole pixel array active area at full resolution,
+ * starting at its top left corner.
+ *
+ * The positions depend on the flips the sensor applies, by more than mirroring
+ * the image: sensors whose flips keep the Bayer order move their readout window
+ * by a pixel in a direction of their own. They are therefore given separately
+ * for each transform they were measured with.
+ *
+ * \var CameraSensorProperties::PhaseDetectPixels::period
+ * \brief Size of the block in which the positions repeat
+ *
+ * \var CameraSensorProperties::PhaseDetectPixels::positions
+ * \brief Positions of the phase detection pixels inside a block, for each
+ * transform applied by the sensor
  */
 
 /**
@@ -142,6 +171,25 @@ const CameraSensorProperties *CameraSensorProperties::get(const std::string &sen
 				 * ("Type 2".."Type 4" in the kernel driver) with no
 				 * libcamera equivalent.
 				 */
+			},
+			/*
+			 * Measured on RAW frames of the 4208x3120 mode, read out
+			 * with both flips (the rear camera of the Huawei MateBook
+			 * E Go is mounted upside down): 16 blue pixels per 32x32
+			 * block, in pairs 4 rows apart, about 1.25 times as
+			 * bright as the other blue pixels. The binned modes do
+			 * not show them.
+			 */
+			.phaseDetectPixels = {
+				.period = { 32, 32 },
+				.positions = {
+					{ Transform::HVFlip, {
+						{ 10, 1 }, { 26, 1 }, { 10, 5 }, { 26, 5 },
+						{ 2, 9 }, { 18, 9 }, { 2, 13 }, { 18, 13 },
+						{ 10, 17 }, { 26, 17 }, { 10, 21 }, { 26, 21 },
+						{ 2, 25 }, { 18, 25 }, { 2, 29 }, { 18, 29 },
+					} },
+				},
 			},
 		} },
 		{ "hi846", {
