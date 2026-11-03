@@ -138,6 +138,7 @@ public:
 		double gain;
 		std::vector<AgcMeanLuminance::AgcConstraint> &&additionalConstraints = {};
 		double lux = 0;
+		unsigned int frames = 1;
 	};
 
 	int init(const ValueNode &tuningData, CameraSensorHelper *sensor,

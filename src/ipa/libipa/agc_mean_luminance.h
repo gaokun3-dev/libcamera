@@ -69,6 +69,7 @@ public:
 		uint32_t exposureModeIndex;
 		double lux = 0;
 		double exposureCompensation = 1;
+		unsigned int frames = 1;
 	};
 
 	struct Result : ExposureModeHelper::Result {
@@ -86,7 +87,7 @@ private:
 	int parseExposureModes(const ValueNode &tuningData);
 	double estimateInitialGain(const Traits &traits, double yTarget) const;
 	double constraintClampGain(const Params &params, double gain) const;
-	utils::Duration filterExposure(utils::Duration exposureValue);
+	utils::Duration filterExposure(utils::Duration exposureValue, unsigned int frames);
 
 	utils::Duration filteredExposure_;
 	mutable bool luxWarningEnabled_;

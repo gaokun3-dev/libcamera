@@ -62,6 +62,8 @@ int Agc::init(IPAContext &context, const ValueNode &tuningData)
 
 int Agc::configure(IPAContext &context, [[maybe_unused]] const IPAConfigInfo &configInfo)
 {
+	lastStatsFrame_.reset();
+
 	return agc_.configure(context.configuration.agc, context.activeState.agc, {
 		.sensorInfo = context.sensorInfo,
 		.sensorControls = context.sensorControls,
@@ -94,12 +96,21 @@ void Agc::prepare(IPAContext &context, [[maybe_unused]] const uint32_t frame,
 }
 
 void Agc::process(IPAContext &context,
-		  [[maybe_unused]] const uint32_t frame,
+		  const uint32_t frame,
 		  IPAFrameContext &frameContext,
 		  const SwIspStats *stats,
 		  ControlList &metadata)
 {
 	if (stats->valid) {
+		/*
+		 * Statistics come every few frames only. Move the exposure as
+		 * far as a calculation on every frame would have, otherwise the
+		 * exposure takes several times as long to settle as it should.
+		 */
+		const unsigned int frames =
+			lastStatsFrame_ && frame > *lastStatsFrame_ ? frame - *lastStatsFrame_ : 1;
+		lastStatsFrame_ = frame;
+
 		/* \todo The histogram should come already adjusted. */
 		auto histogram = stats->yHistogram;
 
@@ -115,6 +126,7 @@ void Agc::process(IPAContext &context,
 			.yHist = yHist,
 			.exposure = frameContext.sensor.exposure,
 			.gain = frameContext.sensor.gain,
+			.frames = frames,
 		}}, metadata);
 	} else {
 		agc_.process(context.configuration.agc, context.activeState.agc, frameContext.agc, {}, metadata);

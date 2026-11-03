@@ -578,14 +578,17 @@ double AgcMeanLuminance::effectiveYTarget(double lux, double exposureCompensatio
 /**
  * \brief Apply a filter on the exposure value to limit the speed of changes
  * \param[in] exposureValue The target exposure from the AGC algorithm
+ * \param[in] frames The number of frames since the previous calculation
  *
  * The speed of the filter is adaptive, and will produce the target quicker
  * during startup, or when the target exposure is within 20% of the most recent
- * filter output.
+ * filter output. It is a speed per frame: a calculation covering \a frames
+ * frames applies it that many times over.
  *
  * \return The filtered exposure
  */
-utils::Duration AgcMeanLuminance::filterExposure(utils::Duration exposureValue)
+utils::Duration AgcMeanLuminance::filterExposure(utils::Duration exposureValue,
+						 unsigned int frames)
 {
 	double speed = 0.2;
 
@@ -601,6 +604,8 @@ utils::Duration AgcMeanLuminance::filterExposure(utils::Duration exposureValue)
 	if (filteredExposure_ < 1.2 * exposureValue &&
 	    filteredExposure_ > 0.8 * exposureValue)
 		speed = sqrt(speed);
+
+	speed = 1.0 - std::pow(1.0 - speed, std::max(frames, 1u));
 
 	filteredExposure_ = speed * exposureValue +
 			    filteredExposure_ * (1.0 - speed);
@@ -634,6 +639,13 @@ utils::Duration AgcMeanLuminance::filterExposure(utils::Duration exposureValue)
  * \var AgcMeanLuminance::Params::exposureCompensation
  * \brief The exposure compensation value to be used in the AGC calculations
  * It is expressed as gain instead of EV.
+ *
+ * \var AgcMeanLuminance::Params::frames
+ * \brief The number of frames since the previous calculation
+ *
+ * The exposure value moves towards the target as far as calculations on each
+ * of these frames would have moved it, for pipelines that compute statistics
+ * on some frames only.
  */
 
 /**
@@ -695,7 +707,7 @@ AgcMeanLuminance::calculateNewEv(const Params &params)
 	 * We filter the exposure value to make sure changes are not too jarring
 	 * from frame to frame.
 	 */
-	newExposureValue = filterExposure(newExposureValue);
+	newExposureValue = filterExposure(newExposureValue, params.frames);
 
 	frameCount_++;
 	return { exposureModeHelper.splitExposure(newExposureValue), yTarget };
