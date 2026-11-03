@@ -538,13 +538,36 @@ public:
 	CameraSensorHelperOv13b10()
 	{
 		/*
-		 * gaokun3 rear camera. Gain model from the kernel driver's
-		 * definitions (ov13b10.c: OV13B10_ANA_GAIN_MIN 0x80 = 1x, step 1),
-		 * i.e. gain = code / 128. Black level 64 at 10 bits is the usual
-		 * OmniVision BLC target and has NOT been measured on this module.
+		 * gaokun3 rear camera. Black level 64 at 10 bits is the usual
+		 * OmniVision BLC target and has NOT been measured on this
+		 * module. The analogue gain is modelled by gainCode() and gain().
 		 */
 		blackLevel_ = 4096;
-		gain_ = AnalogueGainLinear{ 1, 0, 0, 128 };
+	}
+
+	/*
+	 * The control takes gain * 128 (kernel driver: OV13B10_ANA_GAIN_MIN
+	 * 0x80 = 1x, maximum 0x7c0 = 15.5x), but the sensor keeps only 4
+	 * fractional bits per octave and drops the lower code bits: steps of
+	 * 1/16 from 1x to 2x, 1/8 to 4x, 1/4 to 8x and 1/2 to 15.5x. Measured
+	 * on the gaokun3 rear camera with gain sweeps over 1-1.25x, 4-4.5x
+	 * and 10-11x; the octave boundaries and the 2x octave follow the
+	 * pattern. Without this the AGC believes in gain changes that never
+	 * reach the sensor, and hunts between two real steps.
+	 */
+	uint32_t gainCode(double gain) const override
+	{
+		gain = std::clamp(gain, 1.0, 15.5);
+		const double step = std::ldexp(1.0, static_cast<int>(std::log2(gain))) / 16;
+		return std::lround(std::round(gain / step) * step * 128);
+	}
+
+	double gain(uint32_t gainCode) const override
+	{
+		uint32_t stepCode = 8;
+		while (stepCode < 64 && gainCode >= stepCode * 32)
+			stepCode <<= 1;
+		return (gainCode & ~(stepCode - 1)) / 128.0;
 	}
 };
 REGISTER_CAMERA_SENSOR_HELPER("ov13b10", CameraSensorHelperOv13b10)
