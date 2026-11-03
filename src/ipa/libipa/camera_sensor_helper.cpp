@@ -77,6 +77,17 @@ namespace ipa {
  */
 
 /**
+ * \fn CameraSensorHelper::exposureMargin()
+ * \brief Fetch the exposure margin of the sensor
+ *
+ * The exposure time must be this many lines shorter than the frame. Sensor
+ * drivers usually limit V4L2_CID_EXPOSURE accordingly, but only for the
+ * current frame length.
+ *
+ * \return The exposure margin in lines, or std::nullopt if not known
+ */
+
+/**
  * \brief Compute gain code from the analogue gain absolute value
  * \param[in] gain The real gain to pass
  *
@@ -219,6 +230,12 @@ double CameraSensorHelper::quantizeGain(double _gain, double *quantizationGain) 
  * \var CameraSensorHelper::blackLevel_
  * \brief The black level of the sensor
  * \sa CameraSensorHelper::blackLevel()
+ */
+
+/**
+ * \var CameraSensorHelper::exposureMargin_
+ * \brief The exposure margin of the sensor, in lines
+ * \sa CameraSensorHelper::exposureMargin()
  */
 
 /**
@@ -527,6 +544,12 @@ public:
 		/* From measurement on a MateBook E Go (sc8280xp): 64 at 10bits. */
 		blackLevel_ = 4096;
 		gain_ = AnalogueGainLinear{ 1, 16, 0, 16 };
+		/*
+		 * The kernel driver limits the exposure to the frame length
+		 * minus 2, but lengthens the frame beyond the mode's default
+		 * length when the exposure exceeds that length minus 6.
+		 */
+		exposureMargin_ = 6;
 	}
 };
 REGISTER_CAMERA_SENSOR_HELPER("hi846", CameraSensorHelperHi846)
@@ -540,8 +563,11 @@ public:
 		 * gaokun3 rear camera. Black level 64 at 10 bits is the usual
 		 * OmniVision BLC target and has NOT been measured on this
 		 * module. The analogue gain is modelled by gainCode() and gain().
+		 * The kernel driver limits the exposure to the frame length
+		 * minus 8.
 		 */
 		blackLevel_ = 4096;
+		exposureMargin_ = 8;
 	}
 
 	/*

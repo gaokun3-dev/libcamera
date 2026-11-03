@@ -44,6 +44,7 @@ struct Session {
 	utils::Duration minFrameDuration;
 	utils::Duration maxFrameDuration;
 	utils::Duration lineDuration;
+	uint32_t exposureMargin;
 
 	struct {
 		Size outputSize;
