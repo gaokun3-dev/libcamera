@@ -1667,7 +1667,8 @@ int SimplePipelineHandler::configure(Camera *camera, CameraConfiguration *c)
 		ipa::softisp::IPAConfigInfo configInfo;
 		configInfo.sensorInfo = sensorInfo;
 		configInfo.sensorControls = data->sensor_->controls();
-		return data->swIsp_->configure(inputCfg, outputCfgs, configInfo, &data->controlInfo_);
+		return data->swIsp_->configure(inputCfg, outputCfgs, configInfo,
+					       config->combinedTransform(), &data->controlInfo_);
 	}
 }
 

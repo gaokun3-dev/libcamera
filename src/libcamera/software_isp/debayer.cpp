@@ -154,6 +154,17 @@ Debayer::~Debayer()
  */
 
 /**
+ * \fn void Debayer::setPhaseDetectPixels(const Size &period, const std::vector<Point> &positions)
+ * \brief Set the phase detection pixels to correct before debayering
+ * \param[in] period The size of the block in which the positions repeat
+ * \param[in] positions The positions of the phase detection pixels inside a
+ * block, relative to the top left corner of the input frames, empty for none
+ *
+ * Takes effect at the next configure(). The default implementation does not
+ * correct phase detection pixels.
+ */
+
+/**
  * \fn void Debayer::process(uint32_t frame, FrameBuffer *input, FrameBuffer *output, DebayerParams params)
  * \brief Process the bayer data into the requested format
  * \param[in] frame The frame number
