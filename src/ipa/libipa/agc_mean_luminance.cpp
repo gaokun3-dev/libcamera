@@ -134,8 +134,9 @@ static constexpr unsigned int kDefaultLuxLevel = 500;
  * \class AgcMeanLuminance
  * \brief A mean-based auto-exposure algorithm
  *
- * This algorithm calculates an exposure time, analogue and digital gain such
- * that the normalised mean luminance value of an image is driven towards a
+ * This algorithm calculates an exposure time and analogue gain (plus a digital
+ * gain that only makes up for rounding) such that the normalised mean
+ * luminance value of an image is driven towards a
  * target, which itself is discovered from tuning data. The algorithm is a
  * two-stage process.
  *
@@ -154,8 +155,9 @@ static constexpr unsigned int kDefaultLuxLevel = 500;
  * stage is then clamped to the gain from this stage.
  *
  * The final gain is used to adjust the effective exposure value of the image,
- * and that new exposure value is divided into exposure time, analogue gain and
- * digital gain according to the selected AeExposureMode. This class uses the
+ * and that new exposure value, kept within the limits of exposure time and
+ * analogue gain, is divided into exposure time, analogue gain and digital gain
+ * according to the selected AeExposureMode. This class uses the
  * \ref ExposureModeHelper class to assist in that division, and expects the
  * data needed to initialise that class to be present in tuning data in a
  * format described in \ref parseTuningData().
@@ -712,8 +714,10 @@ utils::Duration AgcMeanLuminance::filterExposure(utils::Duration exposureValue,
  * \param[in] params The set of parameters for the exppsure value calculation
  *
  * Calculate a new exposure value to try to obtain the target. The calculated
- * exposure value is filtered to prevent rapid changes from frame to frame, and
- * divided into exposure time, analogue, quantization and digital gain.
+ * exposure value is kept within the limits of exposure time and analogue gain,
+ * filtered to prevent rapid changes from frame to frame, and divided into
+ * exposure time, analogue, quantization and digital gain. The digital gain
+ * makes up for rounding only.
  *
  * \return Tuple of exposure time, analogue gain, quantization gain and digital
  * gain
@@ -752,6 +756,23 @@ AgcMeanLuminance::calculateNewEv(const Params &params)
 	 */
 
 	utils::Duration newExposureValue = params.effectiveExposureValue * gain;
+
+	/*
+	 * Keep the target within what exposure time and analogue gain can do.
+	 * The filter would otherwise hold a value the exposure cannot follow:
+	 * in the dark the gain estimate reaches 10^8, and when the light comes
+	 * back the filtered value takes seconds to come down to the maximum,
+	 * while the exposure stays there.
+	 */
+	const utils::Duration minExposureValue =
+		exposureModeHelper.minExposureTime() * exposureModeHelper.minGain();
+	const utils::Duration maxExposureValue =
+		exposureModeHelper.maxExposureTime() * exposureModeHelper.maxGain();
+	newExposureValue = std::clamp(newExposureValue, minExposureValue, maxExposureValue);
+	/* The limits change with the frame duration and manual controls too. */
+	if (frameCount_)
+		filteredExposure_ = std::clamp(filteredExposure_, minExposureValue,
+					       maxExposureValue);
 
 	/*
 	 * We filter the exposure value to make sure changes are not too jarring
