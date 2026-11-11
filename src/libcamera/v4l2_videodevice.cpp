@@ -1849,6 +1849,19 @@ FrameBuffer *V4L2VideoDevice::dequeueBuffer()
 	if (ret < 0) {
 		LOG(V4L2, Error)
 			<< "Failed to dequeue buffer: " << strerror(-ret);
+
+		/*
+		 * The driver flagged the queue as broken, or the device is
+		 * gone: nothing more comes until it is stopped. Stop polling
+		 * it, as it now reports an error at once, and let the owner
+		 * restart it.
+		 */
+		if (ret == -EIO || ret == -ENODEV) {
+			fdBufferNotifier_->setEnabled(false);
+			watchdog_.stop();
+			queueError.emit();
+		}
+
 		return nullptr;
 	}
 
@@ -2083,6 +2096,16 @@ void V4L2VideoDevice::setDequeueTimeout(utils::Duration timeout)
 /**
  * \var V4L2VideoDevice::dequeueTimeout
  * \brief A Signal emitted when the dequeue watchdog timer expires
+ */
+
+/**
+ * \var V4L2VideoDevice::queueError
+ * \brief A Signal emitted when the device reports an unrecoverable error
+ *
+ * The driver flagged the queue as broken (VIDIOC_DQBUF returns -EIO, see
+ * vb2_queue_error()): no more buffers complete until the device is stopped
+ * with streamOff() and started again. The buffers still queued are returned,
+ * cancelled, by streamOff().
  */
 
 /**
