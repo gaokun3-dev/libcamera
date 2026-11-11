@@ -276,7 +276,17 @@ void EventDispatcherPoll::processNotifiers(const std::vector<struct pollfd> &pol
 				continue;
 			}
 
-			if (pfd.revents & event.events)
+			/*
+			 * POLLERR is reported whatever was asked for: pass it
+			 * to the read and write notifiers, whose owner finds
+			 * the error on the next read or write. Ignoring it
+			 * leaves poll() returning at once forever.
+			 */
+			short mask = event.events;
+			if (event.type != EventNotifier::Exception)
+				mask |= POLLERR;
+
+			if (pfd.revents & mask)
 				notifier->activated.emit();
 		}
 
