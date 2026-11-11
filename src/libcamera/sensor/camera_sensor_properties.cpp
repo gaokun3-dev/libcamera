@@ -173,6 +173,17 @@ const CameraSensorProperties *CameraSensorProperties::get(const std::string &sen
 				 */
 			},
 			/*
+			 * Measured on the Huawei MateBook E Go (2104x1560 mode):
+			 * exposure, gain and VBLANK written early in frame N
+			 * take effect from frame N + 2. HBLANK is not measured.
+			 */
+			.sensorDelays = {
+				.exposureDelay = 2,
+				.gainDelay = 2,
+				.vblankDelay = 2,
+				.hblankDelay = 2
+			},
+			/*
 			 * Measured on RAW frames of the 4208x3120 mode, read out
 			 * with both flips (the rear camera of the Huawei MateBook
 			 * E Go is mounted upside down): 16 blue pixels per 32x32
@@ -209,7 +220,18 @@ const CameraSensorProperties *CameraSensorProperties::get(const std::string &sen
 				 * 9: "Resolution Pattern"
 				 */
 			},
-			.sensorDelays = { },
+			/*
+			 * Measured on the Huawei MateBook E Go: the sensor
+			 * latches exposure, gain and frame length at frame
+			 * start. Written during frame N, they take effect from
+			 * frame N + 2. HBLANK is read-only.
+			 */
+			.sensorDelays = {
+				.exposureDelay = 2,
+				.gainDelay = 2,
+				.vblankDelay = 2,
+				.hblankDelay = 2
+			},
 		} },
 		{ "hm1246", {
 			.unitCellSize = { 3000, 3000 },
