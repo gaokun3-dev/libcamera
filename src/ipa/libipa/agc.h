@@ -72,6 +72,8 @@ struct ActiveState {
 	double exposureValue;
 	controls::AeConstraintModeEnum constraintMode;
 	controls::AeExposureModeEnum exposureMode;
+	controls::AeFlickerModeEnum flickerMode;
+	utils::Duration flickerPeriod;
 	utils::Duration minFrameDuration;
 	utils::Duration maxFrameDuration;
 };
@@ -87,6 +89,8 @@ struct FrameContext {
 	bool autoGainEnabled;
 	controls::AeConstraintModeEnum constraintMode;
 	controls::AeExposureModeEnum exposureMode;
+	controls::AeFlickerModeEnum flickerMode;
+	utils::Duration flickerPeriod;
 	utils::Duration minFrameDuration;
 	utils::Duration maxFrameDuration;
 	utils::Duration frameDuration;

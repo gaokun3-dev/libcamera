@@ -39,6 +39,18 @@ using namespace std::chrono_literals;
 
 LOG_DEFINE_CATEGORY(Agc)
 
+namespace {
+
+/*
+ * Flicker periods the AeFlickerPeriod control accepts. The default is the
+ * 100 Hz flicker of lights on 50 Hz mains.
+ */
+constexpr utils::Duration kMinFlickerPeriod = 100us;
+constexpr utils::Duration kMaxFlickerPeriod = 1s;
+constexpr utils::Duration kDefaultFlickerPeriod = 10ms;
+
+} /* namespace */
+
 namespace agc {
 
 /**
@@ -167,6 +179,12 @@ namespace agc {
  * \var ActiveState::exposureMode
  * \brief Exposure mode as set by the AeExposureMode control
  *
+ * \var ActiveState::flickerMode
+ * \brief Flicker avoidance mode as set by the AeFlickerMode control
+ *
+ * \var ActiveState::flickerPeriod
+ * \brief Flicker period as set by the AeFlickerPeriod control
+ *
  * \var ActiveState::minFrameDuration
  * \brief Minimum frame duration as set by the FrameDurationLimits control
  *
@@ -209,6 +227,12 @@ namespace agc {
  *
  * \var FrameContext::exposureMode
  * \brief Exposure mode as set by the AeExposureMode control
+ *
+ * \var FrameContext::flickerMode
+ * \brief Flicker avoidance mode as set by the AeFlickerMode control
+ *
+ * \var FrameContext::flickerPeriod
+ * \brief Flicker period as set by the AeFlickerPeriod control
  *
  * \var FrameContext::minFrameDuration
  * \brief Minimum frame duration as set by the FrameDurationLimits control
@@ -483,6 +507,8 @@ int AgcAlgorithm::configure(agc::Session &session, agc::ActiveState &state,
 	state.autoExposureEnabled = session.autoAllowed;
 	state.autoGainEnabled = session.autoAllowed;
 	state.exposureValue = 0;
+	state.flickerMode = controls::AeFlickerModeOff;
+	state.flickerPeriod = kDefaultFlickerPeriod;
 	if (config.setsFrameLength) {
 		state.minFrameDuration = frameHeights[2] * session.lineDuration;
 		state.maxFrameDuration = frameHeights[2] * session.lineDuration;
@@ -500,6 +526,8 @@ int AgcAlgorithm::configure(agc::Session &session, agc::ActiveState &state,
 	config.ctrlMap.erase(&controls::ExposureValue);
 	config.ctrlMap.erase(&controls::AeConstraintMode);
 	config.ctrlMap.erase(&controls::AeExposureMode);
+	config.ctrlMap.erase(&controls::AeFlickerMode);
+	config.ctrlMap.erase(&controls::AeFlickerPeriod);
 
 	/* \todo Move this to the `Camera` class. */
 	config.ctrlMap[&controls::AeEnable] = ControlInfo{
@@ -583,6 +611,15 @@ int AgcAlgorithm::configure(agc::Session &session, agc::ActiveState &state,
 			for (const auto &[id, _] : impl.exposureModeHelpers())
 				options.emplace_back(id);
 			config.ctrlMap[&controls::AeExposureMode] = ControlInfo(options);
+
+			config.ctrlMap[&controls::AeFlickerMode] = ControlInfo(
+				std::array{ ControlValue(controls::AeFlickerModeOff),
+					    ControlValue(controls::AeFlickerModeManual) },
+				ControlValue(controls::AeFlickerModeOff));
+			config.ctrlMap[&controls::AeFlickerPeriod] = ControlInfo(
+				static_cast<int32_t>(kMinFlickerPeriod.get<std::micro>()),
+				static_cast<int32_t>(kMaxFlickerPeriod.get<std::micro>()),
+				static_cast<int32_t>(kDefaultFlickerPeriod.get<std::micro>()));
 		},
 	}, impl_);
 
@@ -682,6 +719,17 @@ void AgcAlgorithm::queueRequest(const agc::Session &session, agc::ActiveState &s
 		state.constraintMode =
 			static_cast<controls::AeConstraintModeEnum>(*constraintMode);
 	frameContext.constraintMode = state.constraintMode;
+
+	const auto &flickerMode = controls.get(controls::AeFlickerMode);
+	if (flickerMode)
+		state.flickerMode = static_cast<controls::AeFlickerModeEnum>(*flickerMode);
+	const auto &flickerPeriod = controls.get(controls::AeFlickerPeriod);
+	if (flickerPeriod)
+		state.flickerPeriod = std::clamp<utils::Duration>(
+			std::chrono::microseconds(*flickerPeriod),
+			kMinFlickerPeriod, kMaxFlickerPeriod);
+	frameContext.flickerMode = state.flickerMode;
+	frameContext.flickerPeriod = state.flickerPeriod;
 
 	const auto &exposureValue = controls.get(controls::ExposureValue);
 	if (exposureValue)
@@ -869,6 +917,9 @@ void AgcAlgorithm::process(const agc::Session &session, agc::ActiveState &state,
 				.lux = params->lux,
 				.exposureCompensation = std::pow(2.0, frameContext.exposureValue),
 				.frames = params->frames,
+				.flickerPeriod = frameContext.flickerMode == controls::AeFlickerModeManual
+						 ? frameContext.flickerPeriod
+						 : utils::Duration{},
 			});
 
 			/* Update the estimated exposure and gain. */
@@ -963,6 +1014,13 @@ void AgcAlgorithm::fillMetadata(const agc::Session &session,
 
 	metadata.set(controls::AeExposureMode, frameContext.exposureMode);
 	metadata.set(controls::AeConstraintMode, frameContext.constraintMode);
+	/* Only the mean luminance implementation avoids flicker */
+	if (std::holds_alternative<AgcMeanLuminance>(impl_)) {
+		metadata.set(controls::AeFlickerMode, frameContext.flickerMode);
+		if (frameContext.flickerMode == controls::AeFlickerModeManual)
+			metadata.set(controls::AeFlickerPeriod,
+				     static_cast<int32_t>(frameContext.flickerPeriod.get<std::micro>()));
+	}
 	metadata.set(controls::ExposureValue, frameContext.exposureValue);
 }
 
