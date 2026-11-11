@@ -36,7 +36,8 @@ public:
 		double digitalGain;
 	};
 
-	[[nodiscard]] Result splitExposure(utils::Duration exposure) const;
+	[[nodiscard]] Result splitExposure(utils::Duration exposure,
+					   utils::Duration flickerPeriod = {}) const;
 
 	utils::Duration minExposureTime() const { return minExposureTime_; }
 	utils::Duration maxExposureTime() const { return maxExposureTime_; }
@@ -47,6 +48,9 @@ private:
 	utils::Duration clampExposureTime(utils::Duration exposureTime,
 					  double *quantizationGain = nullptr) const;
 	double clampGain(double gain, double *quantizationGain = nullptr) const;
+	utils::Duration avoidFlicker(utils::Duration exposureTime,
+				     utils::Duration flickerPeriod,
+				     double *quantizationGain) const;
 
 	std::vector<utils::Duration> exposureTimes_;
 	std::vector<double> gains_;

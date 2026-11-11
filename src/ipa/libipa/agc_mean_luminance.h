@@ -70,6 +70,7 @@ public:
 		double lux = 0;
 		double exposureCompensation = 1;
 		unsigned int frames = 1;
+		utils::Duration flickerPeriod = {};
 	};
 
 	struct Result : ExposureModeHelper::Result {
