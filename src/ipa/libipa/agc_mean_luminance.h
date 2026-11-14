@@ -38,6 +38,7 @@ public:
 		double qLo;
 		double qHi;
 		Pwl yTarget;
+		double minRestRatio = 0.0;
 	};
 
 	struct Traits {
@@ -87,7 +88,8 @@ private:
 	int parseConstraintModes(const ValueNode &tuningData);
 	int parseExposureModes(const ValueNode &tuningData);
 	double estimateInitialGain(const Traits &traits, double yTarget) const;
-	double constraintClampGain(const Params &params, double gain) const;
+	double constraintClampGain(const Params &params, double gain,
+				   double yTarget) const;
 	utils::Duration filterExposure(utils::Duration exposureValue, unsigned int frames);
 
 	utils::Duration filteredExposure_;
