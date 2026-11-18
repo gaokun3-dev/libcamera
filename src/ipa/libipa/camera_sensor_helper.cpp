@@ -554,6 +554,25 @@ public:
 };
 REGISTER_CAMERA_SENSOR_HELPER("hi846", CameraSensorHelperHi846)
 
+class CameraSensorHelperS5k4h7 : public CameraSensorHelper
+{
+public:
+	CameraSensorHelperS5k4h7()
+	{
+		/*
+		 * Huawei MateBook E Go front camera (Xinli module). The sensor's
+		 * CCS registers give a data pedestal of 64 at 10 bits, the
+		 * analogue gain model gain = code / 32 (m0 1, c0 0, m1 0,
+		 * c1 32) and an exposure of the frame length minus 4 at most,
+		 * which the kernel driver applies.
+		 */
+		blackLevel_ = 4096;
+		gain_ = AnalogueGainLinear{ 1, 0, 0, 32 };
+		exposureMargin_ = 4;
+	}
+};
+REGISTER_CAMERA_SENSOR_HELPER("s5k4h7", CameraSensorHelperS5k4h7)
+
 class CameraSensorHelperOv13b10 : public CameraSensorHelper
 {
 public:
