@@ -3,6 +3,7 @@
 conf_files = files([
     'hi846.yaml',
     'ov13b10.yaml',
+    's5k3l6.yaml',
     's5k4h7.yaml',
     'uncalibrated.yaml',
 ])
