@@ -506,6 +506,33 @@ const CameraSensorProperties *CameraSensorProperties::get(const std::string &sen
 				.vblankDelay = 2,
 				.hblankDelay = 2
 			},
+			/*
+			 * The layout of the vendors' drivers, which flat field
+			 * frames of the 4160x3120 mode with the sensor's own
+			 * correction off confirm, read out with both flips (the
+			 * rear camera of the Huawei MateBook E Go is mounted
+			 * upside down): 32 pixels on blue sites per 64x64 block,
+			 * in pairs 4 rows apart; in a flat field under a lamp
+			 * they read on average 1.16 to 1.19 times the level of
+			 * the blue pixels (about 0.65 of the green ones). The
+			 * kernel driver leaves them uncorrected in that mode
+			 * only.
+			 */
+			.phaseDetectPixels = {
+				.period = { 64, 64 },
+				.positions = {
+					{ Transform::HVFlip, {
+						{ 11, 0 }, { 55, 0 }, { 23, 8 }, { 43, 8 },
+						{ 7, 12 }, { 23, 12 }, { 43, 12 }, { 59, 12 },
+						{ 7, 16 }, { 59, 16 }, { 7, 24 }, { 59, 24 },
+						{ 7, 28 }, { 23, 28 }, { 43, 28 }, { 59, 28 },
+						{ 23, 32 }, { 43, 32 }, { 11, 40 }, { 55, 40 },
+						{ 11, 44 }, { 27, 44 }, { 39, 44 }, { 55, 44 },
+						{ 27, 48 }, { 39, 48 }, { 27, 56 }, { 39, 56 },
+						{ 11, 60 }, { 27, 60 }, { 39, 60 }, { 55, 60 },
+					} },
+				},
+			},
 		} },
 		{ "s5k4h7", {
 			.unitCellSize = { 1120, 1120 },
