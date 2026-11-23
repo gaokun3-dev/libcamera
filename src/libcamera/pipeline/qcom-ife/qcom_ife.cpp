@@ -95,13 +95,7 @@ const char *const kPix1Name = "msm_vfe1_pix";
 constexpr unsigned int kDualPad = 64;
 constexpr unsigned int kDualAlign = 64;
 
-/* Dual IFE: the column where the right stripe starts, near the middle */
-constexpr unsigned int dualSplit(unsigned int width)
-{
-	return (width / 2 + kDualAlign / 2) / kDualAlign * kDualAlign;
-}
-
-/* How far the split may move from the middle for the display output */
+/* How far the split may move from the middle */
 constexpr unsigned int kDualSplitRange = 768;
 
 /*
@@ -150,6 +144,49 @@ bool lscGrid(const Size &frame, unsigned int *blockWidth, unsigned int *subWidth
 }
 
 /*
+ * Whether the right stripe may start at @split: both stripes fit one IFE line
+ * with their padding, and the right stripe's lens shading starts inside the
+ * grid at least a block's 18 quads and a subgrid's 9 quads before their ends,
+ * which the driver takes as the IPA keeps the frame's own start.
+ */
+bool dualSplitAllowed(const Size &frame, unsigned int split)
+{
+	unsigned int bw, subW, startX;
+
+	if (split + kDualPad > kMaxInputWidth || frame.width - split + kDualPad > kMaxInputWidth)
+		return false;
+	if (!lscGrid(frame, &bw, &subW, &startX))
+		return true;
+
+	const unsigned int x = startX + (split - kDualPad) / 2;
+	return bw - x % bw >= 18 && subW - x % subW >= 9;
+}
+
+/*
+ * Dual IFE: the column where the right stripe starts, the multiple of
+ * kDualAlign nearest the middle that dualSplitAllowed() takes, the higher one
+ * on a tie; the one nearest the middle when none within kDualSplitRange is.
+ */
+unsigned int dualSplit(const Size &frame)
+{
+	const unsigned int half = frame.width / 2;
+	unsigned int best = 0, bestDist = 0;
+
+	for (unsigned int split = kDualAlign; split < frame.width; split += kDualAlign) {
+		const unsigned int dist = split > half ? split - half : half - split;
+
+		if (dist > kDualSplitRange || !dualSplitAllowed(frame, split))
+			continue;
+		if (!best || dist <= bestDist) {
+			best = split;
+			bestDist = dist;
+		}
+	}
+
+	return best ? best : (half + kDualAlign / 2) / kDualAlign * kDualAlign;
+}
+
+/*
  * Dual IFE with the display output: both stripes scale from their first
  * column with the same step, so the right stripe's output columns lie
  * (split - kDualPad) / step columns into the frame's, a fraction off the
@@ -162,26 +199,13 @@ unsigned int dualSplitForDisplay(const Size &frame, unsigned int scaledWidth,
 				 double *residual)
 {
 	const unsigned int width = frame.width;
-	unsigned int best = dualSplit(width);
+	unsigned int best = dualSplit(frame);
 	double bestErr = 2.0;
-
-	/*
-	 * The right stripe's lens shading starts inside the grid: the driver
-	 * takes it at least a block's 18 quads and a subgrid's 9 quads before
-	 * their ends, as the IPA keeps the frame's own start.
-	 */
-	unsigned int bw, subW, startX;
-	const bool lsc = lscGrid(frame, &bw, &subW, &startX);
-	const auto lscOk = [&](unsigned int split) {
-		const unsigned int x = startX + (split - kDualPad) / 2;
-		return !lsc || (bw - x % bw >= 18 && subW - x % subW >= 9);
-	};
 
 	for (unsigned int split = kDualAlign; split < width; split += kDualAlign) {
 		const unsigned int dist = split > width / 2 ? split - width / 2
 							    : width / 2 - split;
-		if (dist > kDualSplitRange || split + kDualPad > kMaxInputWidth ||
-		    width - split + kDualPad > kMaxInputWidth || !lscOk(split))
+		if (dist > kDualSplitRange || !dualSplitAllowed(frame, split))
 			continue;
 
 		const double v = static_cast<double>(split - kDualPad) * scaledWidth / width;
@@ -1066,11 +1090,12 @@ int PipelineHandlerQcomIfe::configure(Camera *camera, CameraConfiguration *c)
 
 	if (dual) {
 		/*
-		 * With the display output, the split that lines its stripes
-		 * up best (dualSplitForDisplay()); its geometry is that of
-		 * one IFE over the whole frame.
+		 * The split nearest the middle (dualSplit()), or with the
+		 * display output the one that lines its stripes up best
+		 * (dualSplitForDisplay()), whose geometry is that of one IFE
+		 * over the whole frame.
 		 */
-		dualSplit_ = dualSplit(inputSize.width);
+		dualSplit_ = dualSplit(inputSize);
 		if (dispCfg) {
 			Size dispCompose;
 			Rectangle dispCrop;
