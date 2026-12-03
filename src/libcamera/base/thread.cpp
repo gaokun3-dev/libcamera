@@ -462,7 +462,17 @@ void Thread::setThreadAffinityInternal()
 		return;
 
 	const cpu_set_t &cpuset = data_->cpuset_.value();
+#if defined(__BIONIC__)
+	/*
+	 * bionic has no pthread_setaffinity_np(), which is a glibc extension.
+	 * Thread affinity on Linux is a per-tid property anyway, so go through
+	 * the tid and sched_setaffinity() instead.
+	 */
+	sched_setaffinity(pthread_gettid_np(thread_.native_handle()),
+			  sizeof(cpuset), &cpuset);
+#else
 	pthread_setaffinity_np(thread_.native_handle(), sizeof(cpuset), &cpuset);
+#endif
 }
 
 /**
