@@ -531,6 +531,23 @@ public:
 };
 REGISTER_CAMERA_SENSOR_HELPER("hi846", CameraSensorHelperHi846)
 
+class CameraSensorHelperOv13b10 : public CameraSensorHelper
+{
+public:
+	CameraSensorHelperOv13b10()
+	{
+		/*
+		 * gaokun3 rear camera. Gain model from the kernel driver's
+		 * definitions (ov13b10.c: OV13B10_ANA_GAIN_MIN 0x80 = 1x, step 1),
+		 * i.e. gain = code / 128. Black level 64 at 10 bits is the usual
+		 * OmniVision BLC target and has NOT been measured on this module.
+		 */
+		blackLevel_ = 4096;
+		gain_ = AnalogueGainLinear{ 1, 0, 0, 128 };
+	}
+};
+REGISTER_CAMERA_SENSOR_HELPER("ov13b10", CameraSensorHelperOv13b10)
+
 class CameraSensorHelperHm1246 : public CameraSensorHelper
 {
 public:
