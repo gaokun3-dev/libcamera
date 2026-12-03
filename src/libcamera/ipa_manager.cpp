@@ -311,6 +311,21 @@ bool IPAManager::isSignatureValid([[maybe_unused]] IPAModule *ipa) const
 		<< (valid ? "valid" : "not valid");
 
 	return valid;
+#elif defined(LIBCAMERA_IPA_TRUST_UNSIGNED)
+	/*
+	 * Signature verification is unavailable in this build (no gnutls or
+	 * libcrypto), but the integrator has declared that IPA modules found
+	 * in the configured module directories are trusted, so load them in
+	 * process instead of forcing isolation.
+	 *
+	 * This is meant for builds that fully control the filesystem the IPA
+	 * modules are loaded from, and where the per-frame IPC cost of an
+	 * isolated proxy is not acceptable.
+	 */
+	LOG(IPAManager, Debug)
+		<< "IPA module " << ipa->path()
+		<< " trusted without signature (LIBCAMERA_IPA_TRUST_UNSIGNED)";
+	return true;
 #else
 	return false;
 #endif
